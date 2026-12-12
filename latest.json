@@ -1,0 +1,4 @@
+{
+  "android": {"versionCode": 20, "versionName": "1.0.20", "url": "https://raw.githubusercontent.com/garyank-creator/Shop-clock-updates/main/ShopClock.apk"},
+  "windows": {"build": 20, "version": "1.0.20", "url": "https://raw.githubusercontent.com/garyank-creator/Shop-clock-updates/main/ShopClock-Windows-Setup.exe", "exe": "https://raw.githubusercontent.com/garyank-creator/Shop-clock-updates/main/ShopClock.exe"}
+}
