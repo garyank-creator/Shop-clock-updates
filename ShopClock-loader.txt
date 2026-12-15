@@ -1,0 +1,79 @@
+/**
+ * Shop Clock (loader). Paste this into Code.gs once. You never need to change it.
+ *
+ * It runs the Shop Clock website program and keeps it up to date by itself:
+ * each night it fetches the newest version from the Shop Clock updates page.
+ * Your links, records and settings stay as they are.
+ *
+ * After pasting: Save, choose setUpAutoUpdates at the top and click Run, then
+ * Deploy > Manage deployments > pencil > Version: New version > Deploy.
+ */
+
+var SHOP_CLOCK_LOADER = '1';
+var SC_URL = 'https://raw.githubusercontent.com/garyank-creator/Shop-clock-updates/main/ShopClock-website.txt';
+var SC_NAME = 'Shop Clock program (do not edit).js';
+var SC_CHUNK = 40000;
+var SC_ = null;
+
+/** The program, run once per request. */
+function sc_() {
+  if (SC_) return SC_;
+  var code = scCode_();
+  SC_ = new Function(code + '\n;return {doGet:doGet, doPost:doPost, kioskState:kioskState, clockAction:clockAction, savePhoto:savePhoto,' +
+    ' managerHello:managerHello, managerLogin:managerLogin, managerData:managerData, managerPhoto:managerPhoto, managerDo:managerDo,' +
+    ' refreshReports:refreshReports, sendChange:sendChange, newLinks:newLinks, autoUpdate:autoUpdate, setUpAutoUpdates:setUpAutoUpdates};')();
+  return SC_;
+}
+
+function scCode_() {
+  var cache = CacheService.getScriptCache();
+  var n = Number(cache.get('sc_n') || 0);
+  if (n) {
+    var keys = [];
+    for (var i = 0; i < n; i++) keys.push('sc_' + i);
+    var got = cache.getAll(keys), parts = [];
+    for (var j = 0; j < n; j++) { if (got['sc_' + j] == null) { parts = null; break; } parts.push(got['sc_' + j]); }
+    if (parts) return parts.join('');
+  }
+  var code = null, id = PropertiesService.getScriptProperties().getProperty('PROGRAM_ID');
+  if (id) { try { code = DriveApp.getFileById(id).getBlob().getDataAsString(); } catch (e) {} }
+  if (!code) { code = UrlFetchApp.fetch(SC_URL + '?t=' + Date.now()).getContentText(); scSave_(code); }
+  scCache_(code);
+  return code;
+}
+
+function scCache_(code) {
+  var cache = CacheService.getScriptCache(), all = {}, n = 0;
+  for (var i = 0; i < code.length; i += SC_CHUNK) all['sc_' + (n++)] = code.slice(i, i + SC_CHUNK);
+  try { cache.putAll(all, 21600); cache.put('sc_n', String(n), 21600); } catch (e) {}
+}
+
+/** Keeps a copy of the program in the Shop Clock folder of Google Drive. */
+function scSave_(code) {
+  var p = PropertiesService.getScriptProperties(), id = p.getProperty('PROGRAM_ID');
+  var saved = false;
+  if (id) { try { DriveApp.getFileById(id).setContent(code); saved = true; } catch (e) {} }
+  if (!saved) {
+    var folder = null;
+    try { folder = DriveApp.getFolderById(p.getProperty('FOLDER_ID')); } catch (e) { folder = DriveApp.getRootFolder(); }
+    p.setProperty('PROGRAM_ID', folder.createFile(SC_NAME, code, 'text/plain').getId());
+  }
+  CacheService.getScriptCache().remove('sc_n');
+}
+
+// Everything below hands over to the program.
+function doGet(e) { return sc_().doGet(e); }
+function doPost(e) { return sc_().doPost(e); }
+function kioskState(a) { return sc_().kioskState(a); }
+function clockAction(a, b, c, d, e) { return sc_().clockAction(a, b, c, d, e); }
+function savePhoto(a, b, c) { return sc_().savePhoto(a, b, c); }
+function managerHello(a) { return sc_().managerHello(a); }
+function managerLogin(a, b, c) { return sc_().managerLogin(a, b, c); }
+function managerData(a, b) { return sc_().managerData(a, b); }
+function managerPhoto(a, b, c) { return sc_().managerPhoto(a, b, c); }
+function managerDo(a, b, c, d) { return sc_().managerDo(a, b, c, d); }
+function refreshReports(a) { return sc_().refreshReports(a); }
+function sendChange(a, b) { return sc_().sendChange(a, b); }
+function newLinks() { return sc_().newLinks(); }
+function autoUpdate() { return sc_().autoUpdate(); }
+function setUpAutoUpdates() { return sc_().setUpAutoUpdates(); }
