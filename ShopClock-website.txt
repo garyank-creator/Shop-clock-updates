@@ -20,7 +20,7 @@ var FOLDER = 'Shop Clock';
 var SHEET = 'Shop Clock live';
 var DATA = 'Shop Clock live data.json';
 var DB_FILE = 'Shop Clock database.json';
-var VERSION = '2.12.0';
+var VERSION = '2.12.1';
 var UPDATES = 'https://raw.githubusercontent.com/garyank-creator/Shop-clock-updates/main/';
 
 // ------------------------------------------------------------------ rules (same as the phone app)
@@ -387,10 +387,13 @@ function applyClock(db, staffId, action, how, now) {
   if (action === 'out') {
     db.breaks.forEach(function (b) { if (b.shiftId === sh.id && b.end == null) b.end = now; });
     sh.end = now; sh.endHow = how;
-    var today = liveShifts(db).filter(function (x) { return x.staffId === p.id && x.end != null && x.start >= sod(now); })
-      .reduce(function (t, x) { return t + (x.end - x.start); }, 0);
-    return { name: name, title: 'OUT', isIn: false, shiftId: sh.id, which: 'out',
-      message: 'Clocked OUT at ' + hm(now) + '\nThis shift: ' + hhmm(now - sh.start) + '   Today: ' + hhmm(today) };
+    // Hours count on the day the shift started (a late shift past midnight too).
+    var brk = function (x) { return db.breaks.reduce(function (t, b) { return t + (b.shiftId === x.id && b.end != null ? b.end - b.start : 0); }, 0); };
+    var mine = brk(sh);
+    var day = liveShifts(db).filter(function (x) { return x.staffId === p.id && x.end != null && x.start >= sod(sh.start) && x.start < sod(sh.start) + DAY; });
+    var msg = 'Clocked OUT at ' + hm(now) + '\nThis shift: ' + hhmm(now - sh.start - mine) + ' worked' + (mine ? ' (' + Math.round(mine / MIN) + ' min break)' : '');
+    if (day.length > 1) msg += '\nTotal for ' + dayStr(sh.start) + ': ' + hhmm(day.reduce(function (t, x) { return t + (x.end - x.start - brk(x)); }, 0));
+    return { name: name, title: 'OUT', isIn: false, shiftId: sh.id, which: 'out', message: msg };
   }
   throw new Error('Unknown action.');
 }
