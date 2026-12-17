@@ -20,12 +20,13 @@ var FOLDER = 'Shop Clock';
 var SHEET = 'Shop Clock live';
 var DATA = 'Shop Clock live data.json';
 var DB_FILE = 'Shop Clock database.json';
-var VERSION = '2.11.0';
+var VERSION = '2.12.0';
 var UPDATES = 'https://raw.githubusercontent.com/garyank-creator/Shop-clock-updates/main/';
 
 // ------------------------------------------------------------------ rules (same as the phone app)
 
 var MIN = 60000, H = 3600000, DAY = 86400000;
+var RETURN_WITHIN_MS = 3 * 3600000; // back within 3 hours the same day = a break, not a new shift
 var OFF = 2 * H;                 // South Africa: UTC+2 all year, no daylight saving
 var GRACE_MIN = 15;              // late = more than 15 minutes after the start time
 var WARN_AT = 3;                 // from the 3rd late in a calendar month, a warning
@@ -349,6 +350,16 @@ function applyClock(db, staffId, action, how, now) {
   var name = p.name, r = { name: name };
   if (action === 'in') {
     if (st.shift) throw new Error(name + ' is already clocked in (since ' + hm(st.shift.start) + ').');
+    // Clocked out for a break and back the same day: carry on with the same shift.
+    var back = st.last;
+    if (back && back.end != null && !back.deleted && isoDate(back.end) === isoDate(now) && now - back.end >= 0 && now - back.end < RETURN_WITHIN_MS) {
+      db.breaks.push({ id: nextId(db, 'break'), shiftId: back.id, start: back.end, end: now });
+      var gap = Math.round((now - back.end) / MIN);
+      back.end = null; back.endHow = null; delete back.outPhoto;
+      r.title = 'BACK'; r.isIn = true; r.shiftId = null;
+      r.message = 'Welcome back. The ' + gap + ' min you were out (' + hm(now - gap * MIN) + ' to ' + hm(now) + ') counts as a break.';
+      return r;
+    }
     var s = { id: nextId(db, 'shift'), staffId: p.id, start: now, end: null, startHow: how, endHow: null };
     db.shifts.push(s);
     var extra = '';
@@ -968,7 +979,37 @@ function refreshReports(key) {
   return 'ok';
 }
 
+/**
+ * Earlier versions started a new shift when someone clocked out for a break
+ * and came back. Joins those (same person, same day, back within 3 hours,
+ * both clocked by staff) into one shift with a break, and logs it.
+ */
+function joinSplitShifts(db, now) {
+  var by = {}, joined = 0;
+  db.shifts.filter(function (s) { return !s.deleted; }).sort(function (a, b) { return a.start - b.start; }).forEach(function (s) {
+    var prev = by[s.staffId];
+    by[s.staffId] = s;
+    if (!prev || prev.end == null || prev.edited || s.edited) return;
+    if (prev.endHow === 'manager' || s.startHow === 'manager') return;
+    if (isoDate(prev.end) !== isoDate(s.start) || s.start < prev.end || s.start - prev.end >= RETURN_WITHIN_MS) return;
+    db.breaks.push({ id: nextId(db, 'break'), shiftId: prev.id, start: prev.end, end: s.start });
+    db.breaks.forEach(function (b) { if (b.shiftId === s.id) b.shiftId = prev.id; });
+    db.log.push({ at: now, shiftId: prev.id, staffId: s.staffId, action: 'joined', oldStart: prev.end, oldEnd: s.start, newStart: prev.start, newEnd: s.end,
+      reason: 'Clocked out ' + hm(prev.end) + ' and back ' + hm(s.start) + ': counted as a break in one shift' });
+    prev.end = s.end; prev.endHow = s.endHow;
+    if (s.outPhoto) prev.outPhoto = s.outPhoto; else delete prev.outPhoto;
+    if (s.end == null) prev.end = null;
+    s.deleted = true;
+    by[s.staffId] = prev;
+    joined++;
+  });
+  return joined;
+}
+
 function refreshReportsNow() {
+  if (!props().getProperty('JOINED_V1')) {
+    try { withDb(function (db) { joinSplitShifts(db, Date.now()); }); props().setProperty('JOINED_V1', '1'); } catch (e) {}
+  }
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
