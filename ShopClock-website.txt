@@ -20,7 +20,7 @@ var FOLDER = 'Shop Clock';
 var SHEET = 'Shop Clock live';
 var DATA = 'Shop Clock live data.json';
 var DB_FILE = 'Shop Clock database.json';
-var VERSION = '2.20.0';
+var VERSION = '2.21.0';
 var UPDATES = 'https://raw.githubusercontent.com/garyank-creator/Shop-clock-updates/main/';
 
 // ------------------------------------------------------------------ rules (same as the phone app)
@@ -181,7 +181,7 @@ function labour(db, shifts) {
 function payRules(db) {
   var p = db.settings.pay || {};
   return { rate: p.rate || 30.23, overtime: p.overtime || 1.5, sunday: p.sunday || 1.5, holiday: p.holiday || 2,
-    startDay: p.startDay || 24, weekStart: p.weekStart || 0, uif: p.uif !== false };
+    startDay: p.startDay || 24, weekStart: p.weekStart == null ? 5 : p.weekStart, uif: p.uif !== false };
 }
 
 /** The pay period around a date: from the start day to the day before the next one. */
@@ -1164,6 +1164,9 @@ function joinSplitShifts(db, now) {
 function refreshReportsNow() {
   if (!props().getProperty('JOINED_V1')) {
     try { withDb(function (db) { joinSplitShifts(db, Date.now()); }); props().setProperty('JOINED_V1', '1'); } catch (e) {}
+  }
+  if (!props().getProperty('PAYWEEK_V1')) {   // weekly staff are paid on Fridays: pay week Saturday to Friday
+    try { withDb(function (db) { if (db.settings.pay) db.settings.pay.weekStart = 5; }); props().setProperty('PAYWEEK_V1', '1'); } catch (e) {}
   }
   if (!props().getProperty('WEEKLY_V1')) {   // Gary, 24 Dec 2026: Oliver and Faren are paid weekly
     try {
