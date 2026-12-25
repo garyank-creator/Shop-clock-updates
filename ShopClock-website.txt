@@ -20,7 +20,7 @@ var FOLDER = 'Shop Clock';
 var SHEET = 'Shop Clock live';
 var DATA = 'Shop Clock live data.json';
 var DB_FILE = 'Shop Clock database.json';
-var VERSION = '2.21.0';
+var VERSION = '2.22.0';
 var UPDATES = 'https://raw.githubusercontent.com/garyank-creator/Shop-clock-updates/main/';
 
 // ------------------------------------------------------------------ rules (same as the phone app)
@@ -129,7 +129,14 @@ function lateNumbers(late, shifts) {
  * 36h rest each week. Sundays and public holidays shown separately.
  */
 function labour(db, shifts) {
-  var auto = (Number(db.settings.autoBreakMin) || 0) * MIN;
+  // the automatic break in force when the shift started: a change counts from the pay period that is not yet paid
+  var hist = db.settings.autoBreakHist || [], weeklyIds = {};
+  db.staff.forEach(function (p) { if (p.payWeekly) weeklyIds[p.id] = true; });
+  var autoFor = function (s) {
+    var m = hist.length ? (Number(db.settings.autoBreakBase) || 0) : (Number(db.settings.autoBreakMin) || 0);
+    hist.forEach(function (e) { if (s.start >= (weeklyIds[s.staffId] ? e.fromW : e.fromM)) m = e.min; });
+    return m * MIN;
+  };
   var brBy = {};
   db.breaks.forEach(function (b) { (brBy[b.shiftId] = brBy[b.shiftId] || []).push(b); });
   var shiftOut = {}, prevEnd = {};
@@ -139,6 +146,7 @@ function labour(db, shifts) {
     if (s.breakMin != null) { br = s.breakMin * MIN; autoUsed = !!s.autoBreak; } // brought over from the phone app
     else {
       br = (brBy[s.id] || []).reduce(function (t, b) { return t + Math.max(0, Math.min(b.end == null ? end : b.end, end) - b.start); }, 0);
+      var auto = autoFor(s);
       if (br === 0 && gross > 5 * H) { if (auto > 0) { br = auto; autoUsed = true; } else flags.push('no meal break'); }
     }
     if (s.breakMin != null && br === 0 && gross > 5 * H) flags.push('no meal break');
@@ -177,6 +185,14 @@ function labour(db, shifts) {
 }
 
 // ------------------------------------------------------------------ pay
+
+/** Change the automatic break from the pay period not yet paid (weekly and monthly staff each), so paid hours stay as they were. */
+function setAutoBreak(db, min, now) {
+  var st = db.settings, ru = payRules(db);
+  if (!st.autoBreakHist || !st.autoBreakHist.length) { st.autoBreakHist = []; st.autoBreakBase = Number(st.autoBreakMin) || 0; }
+  st.autoBreakHist.push({ min: min, fromW: parseLocal(payPeriod(ru, now, true).from + 'T00:00'), fromM: parseLocal(payPeriod(ru, now, false).from + 'T00:00'), at: now });
+  st.autoBreakMin = min;
+}
 
 function payRules(db) {
   var p = db.settings.pay || {};
@@ -1088,7 +1104,7 @@ function managerDo(viewKey, token, op, a) {
         while (st.start.length < 7) st.start.push('');
         var ab = Number(a.autoBreakMin);
         if (!(ab >= 0 && ab <= 120)) throw new Error('Automatic break: 0 to 120 minutes.');
-        st.autoBreakMin = ab;
+        if (ab !== (Number(st.autoBreakMin) || 0)) setAutoBreak(db, ab, now);
         st.photos = !!a.photos;
         var pd = Number(a.photoDays);
         if (!(pd >= 7 && pd <= 1095)) throw new Error('Keep photos for 7 to 1095 days.');
@@ -1173,6 +1189,9 @@ function refreshReportsNow() {
       withDb(function (db) { db.staff.forEach(function (p) { if (/^(oliver|faren)\b/i.test(p.name)) p.payWeekly = true; }); });
       props().setProperty('WEEKLY_V1', '1');
     } catch (e) {}
+  }
+  if (!props().getProperty('BREAK60_V1')) {   // Gary, 25 Dec 2026: automatic break 1 hour, from the unpaid periods
+    try { withDb(function (db) { if (db.staff.some(function (p) { return /^(faren|oliver)\b/i.test(p.name); }) && (Number(db.settings.autoBreakMin) || 0) !== 60) setAutoBreak(db, 60, Date.UTC(2026, 11, 25, 12)); }); props().setProperty('BREAK60_V1', '1'); } catch (e) {}
   }
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
